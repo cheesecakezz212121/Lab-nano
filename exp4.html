@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>معمل افتراضي</title> 
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background: #05070a;  font-family: Tajawal; sans-serif; color: white; }
+        .ui { position: absolute; background: rgba(10, 12, 16, 0.95); border: 1px solid #30363d; padding: 20px; border-radius: 12px; z-index: 100; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+        #left { top: 20px; left: 20px; width: 300px; border-left: 5px solid #ffaa00; }
+        #right { top: 20px; right: 20px; width: 220px; border-right: 5px solid #ffaa00; }
+        #bottom { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); width: 90%; display: flex; gap: 15px; z-index: 1000; }
+        .card { flex: 1; padding: 15px; background: #0d1117; border: 1px solid #30363d; border-radius: 10px; text-align: center; color: #8b949e; }
+        .card.active { border-color: #ffaa00; color: #ffaa00; background: #161b22; box-shadow: 0 0 15px rgba(255, 170, 0, 0.1); }
+        .btn-nano { width: 100%; margin-top: 10px; padding: 15px; background: #ffaa00; border: none; color: black; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 1.1em; transition: 0.3s; }
+        .btn-nano:hover { background: #ffcc55; transform: scale(1.02); }
+        #status-box { margin-top: 15px; padding: 10px; background: #010409; border-radius: 6px; border: 1px solid #21262d; }
+        #welcome {
+    position: fixed;
+    inset: 0;
+    background: radial-gradient(circle at top, #020617, #000);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 2000;
+    text-align: center;
+}
+
+/* الأيقونة */
+#welcome .icon {
+    font-size: 80px;
+    margin-bottom: 20px;
+}
+
+/* العنوان */
+#welcome h1 {
+    font-size: 36px;
+    background: linear-gradient(45deg, #a855f7, #38bdf8);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+/* الوصف */
+#welcome p {
+    font-size: 18px;
+    color: #cbd5e1;
+    margin-top: 10px;
+}
+
+/* الزر */
+#welcome button {
+    margin-top: 25px;
+    padding: 15px 50px;
+    font-size: 18px;
+    border: none;
+    border-radius: 12px;
+    cursor: pointer;
+    color: white;
+    background: linear-gradient(45deg, #8b5cf6, #6366f1);
+    transition: 0.3s;
+}
+
+#welcome button:hover {
+    transform: scale(1.05);
+    box-shadow: 0 0 20px rgba(139,92,246,0.5);
+}
+    </style>
+</head>
+<body>
+
+<div id="left" class="ui">
+    <h2 style="color:#ffaa00; margin:0 0 10px 0;">⚡ ناقلية الـ CNT</h2>
+    <p id="task-text">قم بإضافة مسحوق أنابيب الكربون النانوية لسد الفجوة بين الأقطاب النحاسية وتشغيل المصباح.</p>
+    <div id="status-box">
+        الحالة: <span id="status-val" style="color:#f85149; font-weight:bold;">دائرة مقطوعة</span>
+    </div>
+</div>
+<div id="welcome">
+    <div class="icon">⚡</div>
+    <h1>مرحباً بكم في معمل ناقلية الكربون</h1>
+    <p>استكشاف الخصائص الكهربائية للكربون النانوي</p>
+    <button onclick="startExp()">ابدأ التجربة</button>
+</div>
+<div id="right" class="ui">
+    <button class="btn-nano" onclick="runExperiment()">إضافة مسحوق CNT</button>
+</div>
+
+<div id="bottom">
+    <div class="card">الذهب النانوي</div>
+    <div class="card">تأثير اللوتس</div>
+    <div class="card">تنقية المياه</div>
+    <div class="card active"><b>ناقلية الكربون</b></div>
+</div>
+
+<script>
+let scene, camera, renderer, controls, clock;
+let bulbGlass, bulbFilament, bulbLight, cntPowder, copperPoles = [];
+
+init();
+
+function init() {
+    scene = new THREE.Scene();
+    clock = new THREE.Clock();
+    camera = new THREE.PerspectiveCamera(50, window.innerWidth/window.innerHeight, 0.1, 1000);
+    camera.position.set(0, 6, 12);
+
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ReinhardToneMapping; // لتحسين مظهر التوهج
+    document.body.appendChild(renderer.domElement);
+
+    // إضاءة المحيط (خافتة جداً لإبراز المصباح لاحقاً)
+    scene.add(new THREE.AmbientLight(0xffffff, 0.05));
+    let spot = new THREE.SpotLight(0xffffff, 0.5); spot.position.set(0, 10, 0); scene.add(spot);
+
+    // 1. القاعدة (Base Plate)
+    const baseGeo = new THREE.BoxGeometry(10, 0.4, 6);
+    const baseMat = new THREE.MeshStandardMaterial({color: 0x0d1117, roughness: 0.8});
+    const base = new THREE.Mesh(baseGeo, baseMat);
+    scene.add(base);
+
+    // 2. الأقطاب النحاسية (Copper Electrodes)
+    const poleMat = new THREE.MeshStandardMaterial({color: 0xb87333, metalness: 1, roughness: 0.2});
+    const poleGeo = new THREE.CylinderGeometry(0.15, 0.15, 4, 16);
+    
+    let p1 = new THREE.Mesh(poleGeo, poleMat); p1.rotation.z = Math.PI/2; p1.position.set(-2.5, 0.4, 0);
+    let p2 = new THREE.Mesh(poleGeo, poleMat); p2.rotation.z = Math.PI/2; p2.position.set(2.5, 0.4, 0);
+    scene.add(p1, p2);
+
+    // 3. المصباح الواقعي (Realistic Bulb)
+    const bulbGroup = new THREE.Group();
+    
+    // الزجاج
+    bulbGlass = new THREE.Mesh(
+        new THREE.SphereGeometry(0.8, 32, 32),
+        new THREE.MeshStandardMaterial({color: 0xffffff, transparent: true, opacity: 0.2, roughness: 0})
+    );
+    
+    // القاعدة المعدنية
+    const bulbBase = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.6, 16), new THREE.MeshStandardMaterial({color: 0x888888, metalness: 1}));
+    bulbBase.position.y = -1;
+    
+    // الفتيل (Filament)
+    bulbFilament = new THREE.Mesh(
+        new THREE.TorusGeometry(0.2, 0.02, 8, 16),
+        new THREE.MeshBasicMaterial({color: 0x333333})
+    );
+    
+    bulbGroup.add(bulbGlass, bulbBase, bulbFilament);
+    bulbGroup.position.set(4, 1.4, 0);
+    scene.add(bulbGroup);
+
+    // ضوء المصباح
+    bulbLight = new THREE.PointLight(0xffaa00, 0, 20);
+    bulbLight.position.set(4, 1.4, 0);
+    scene.add(bulbLight);
+
+    // 4. مسحوق الكربون (CNT Powder)
+    cntPowder = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.6, 0.7, 0.2, 32),
+        new THREE.MeshStandardMaterial({color: 0x000000, roughness: 1})
+    );
+    cntPowder.position.set(0, 0.3, 0);
+    cntPowder.visible = false;
+    scene.add(cntPowder);
+
+    controls = new THREE.OrbitControls(camera, renderer.domElement);
+    animate();
+}
+
+function runExperiment() {
+    if(cntPowder.visible) return;
+    
+    cntPowder.visible = true;
+    document.getElementById('status-val').innerText = "تم التوصيل (ناقلية فائقة)";
+    document.getElementById('status-val').style.color = "#4ade80";
+    document.getElementById('task-text').innerText = "مذهل! أنابيب الكربون أغلقت الدائرة وتوهج المصباح بقوة بفضل الموصلية النانوية.";
+
+    // تأثير التوهج التدريجي
+    let val = 0;
+    const interval = setInterval(() => {
+        val += 0.02;
+        bulbLight.intensity = val * 4;
+        bulbFilament.material.color.lerp(new THREE.Color(0xffffff), 0.1);
+        bulbGlass.material.opacity = 0.2 + (val * 0.4);
+        scene.children.forEach(child => { if(child.type === 'AmbientLight') child.intensity = 0.05 + val; });
+        
+        if(val >= 1) clearInterval(interval);
+    }, 30);
+}
+
+function animate() {
+    requestAnimationFrame(animate);
+    const t = clock.getElapsedTime();
+    if(cntPowder.visible) {
+        // نبض المصباح ليعطي إيحاء بالطاقة
+        bulbLight.intensity = 3.5 + Math.sin(t * 10) * 0.5;
+    }
+    renderer.render(scene, camera);
+}
+function startExp() {
+    document.getElementById("welcome").style.display = "none";
+}
+</script>
+</body>
+</html>
